@@ -10,20 +10,9 @@ import {
   ReceiptText,
   ShieldCheck,
 } from 'lucide-react';
-import {
-  api,
-  APIError,
-  cache,
-  dinars,
-  useAction,
-  useData,
-  useMe,
-  type Order,
-  type Overview,
-  type User,
-} from '../lib';
+import { api, APIError, cache, dinars, useData, useMe, type Order, type Overview } from '../lib';
 import { Brand, Data, Empty, Frame, Loading, Msg, Pager } from '../ui';
-import { defaultProfile, ProfileForm } from './Auth';
+
 export function Gate({
   children,
   admin = false,
@@ -60,8 +49,15 @@ export function Gate({
         <SignOut />
       </Frame>
     );
-  if (!admin && !onboard && !u.profile) return <Navigate to="/onboarding" replace />;
-  if (onboard && u.profile) return <Navigate to="/studio" replace />;
+  if (!admin && !onboard && u.onboarding !== 'COMPLETED') return <Navigate to="/onboarding" replace />;
+  if (!admin && !onboard && (u.profile?.access === 'PAUSED' || u.profile?.store.suspended))
+    return (
+      <Frame>
+        <h1>Studio access is paused.</h1>
+        <p>Contact STELLO support for a review.</p>
+        <SignOut />
+      </Frame>
+    );
   return <>{children}</>;
 }
 export function SignOut() {
@@ -82,42 +78,14 @@ export function SignOut() {
     </>
   );
 }
-export function Onboard() {
-  return (
-    <Gate onboard>
-      <Frame>
-        <section className="auth wide panel">
-          <span className="eyebrow">STELLO / ONBOARDING</span>
-          <h1>Make it yours.</h1>
-          <ProfileForm initial={defaultProfile} setup />
-        </section>
-      </Frame>
-    </Gate>
-  );
-}
 const links = [
   ['/studio', 'Overview', LayoutDashboard],
   ['/studio/products', 'Products', Boxes],
   ['/studio/orders', 'Orders', ReceiptText],
   ['/studio/analytics', 'Analytics', ChartNoAxesColumn],
-  ['/studio/store', 'Storefront', PanelTop],
+  ['/dashboard/store/editor', 'Storefront', PanelTop],
+  ['/studio/subscription', 'Subscription', ShieldCheck],
 ] as const;
-function Verified({ u }: { u: User }) {
-  const m = useAction(() => api('/auth/resend', 'POST'));
-  return !u.verified ? (
-    <div className="message between">
-      <span>Verify your email before publishing.</span>
-      <button
-        className="secondary small"
-        disabled={m.isPending || m.isSuccess}
-        onClick={() => m.mutate(undefined)}
-      >
-        Resend verification
-      </button>
-      <Msg error={m.error} ok={m.isSuccess ? 'Verification email queued.' : undefined} />
-    </div>
-  ) : null;
-}
 export function Shell({ admin = false }: { admin?: boolean }) {
   const u = useMe();
   return (
@@ -143,7 +111,7 @@ export function Shell({ admin = false }: { admin?: boolean }) {
           </nav>
           <div className="rail-foot">
             STELLO / TUNISIA <br />
-            Free pilot edition
+            Creator edition
           </div>
         </aside>
         <div className="workspace-main">
@@ -159,7 +127,6 @@ export function Shell({ admin = false }: { admin?: boolean }) {
             </div>
           </header>
           <main className="desk fade">
-            {u.data && !admin && <Verified u={u.data} />}
             <Outlet />
           </main>
         </div>
@@ -334,51 +301,6 @@ export function OrderDetail() {
             <Link to="/studio/orders">Back to orders</Link>
           </div>
         )}
-      </Data>
-    </>
-  );
-}
-export function StoreEditor() {
-  const q = useMe();
-  const copy = useMutation({ mutationFn: async (url: string) => navigator.clipboard.writeText(url) });
-  return (
-    <>
-      <Head tag="STUDIO / BUILDER" title="Your storefront">
-        <Link className="secondary" to="/studio/preview">
-          Preview store ↗
-        </Link>
-      </Head>
-      <Data q={q}>
-        {(u) => {
-          const p = u.profile!;
-          const url = location.origin + '/' + p.username;
-          return (
-            <div className="panel stack">
-              <div className="between">
-                <div>
-                  <small>YOUR STOREFRONT LINK · {p.store.published ? 'PUBLISHED' : 'DRAFT'}</small>
-                  <p>{url}</p>
-                </div>
-                <button className="secondary" onClick={() => copy.mutate(url)}>
-                  Copy link
-                </button>
-              </div>
-              <Msg error={copy.error} ok={copy.isSuccess ? 'Link copied.' : undefined} />
-              <ProfileForm
-                initial={{
-                  displayName: p.displayName,
-                  username: p.username,
-                  bio: p.bio,
-                  social: p.socials.join('\n'),
-                  name: p.store.name,
-                  theme: p.store.theme,
-                  layout: p.store.layout,
-                  published: p.store.published,
-                }}
-              />
-            </div>
-          );
-        }}
       </Data>
     </>
   );

@@ -3,6 +3,7 @@ export class APIError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -26,7 +27,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   });
   if (!response.ok) {
     const p = await response.json().catch(() => ({}));
-    throw new APIError(response.status, p.error ?? `Request failed (${response.status})`);
+    throw new APIError(response.status, p.error ?? `Request failed (${response.status})`, p.code);
   }
   return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
 }
@@ -81,6 +82,14 @@ export type User = {
   id: string;
   email: string;
   role: 'CREATOR' | 'CUSTOMER' | 'ADMIN';
+  fullName: string | null;
+  paidThrough: string | null;
+  onboarding:
+    | 'EMAIL_VERIFICATION_PENDING'
+    | 'PROFILE_PENDING'
+    | 'PLAN_SELECTION_PENDING'
+    | 'PAYMENT_PENDING'
+    | 'COMPLETED';
   verified: boolean;
   profile: Profile | null;
 };
@@ -98,6 +107,7 @@ export type Product = {
   file?: { filename: string; size: number; scanned: boolean } | null;
 };
 export type PublicStore = Store & {
+  config: import('./design').Design;
   creator: {
     id: string;
     displayName: string;
@@ -130,4 +140,16 @@ export type Overview = {
   recent: Order[];
   performance: { id: string; title: string; sales: number; gross: string }[];
 };
-export const useMe = () => useData<User>('/auth/me');
+export const useMe = (enabled = true) =>
+  useQuery<User, Error>({
+    queryKey: ['/auth/me'],
+    queryFn: () => api<User>('/auth/me'),
+    enabled,
+    refetchOnWindowFocus: true,
+    refetchInterval: (q) => {
+      const u = q.state.data;
+      return u?.onboarding === 'COMPLETED' && u.paidThrough
+        ? Math.min(86400000, Math.max(1000, Date.parse(u.paidThrough) - Date.now() + 100))
+        : false;
+    },
+  });

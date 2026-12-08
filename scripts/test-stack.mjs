@@ -80,10 +80,11 @@ const env = {
   TEST_GATEWAY_PORT: String(gatewayPort),
   TEST_MAIL_DIR: mailDir,
   TEST_WEB_PORT: String(webPort),
+  TEST_WEB_DIST: join(root, 'web-dist'),
 };
-const run = (args) =>
+const run = (args, childEnv = env) =>
   new Promise((ok, no) => {
-    const ch = spawn(process.execPath, args, { env, stdio: 'inherit' });
+    const ch = spawn(process.execPath, args, { env: childEnv, stdio: 'inherit' });
     ch.once('error', no);
     ch.once('exit', (v) => (v === 0 ? ok() : no(Error(`Child exited ${v}`))));
   });
@@ -108,13 +109,27 @@ try {
       join(process.cwd(), 'node_modules', 'vitest', require('vitest/package.json').bin.vitest),
       'run',
     ]);
-  if (mode !== 'integration') await run([require.resolve('@playwright/test/cli'), 'test']);
+  if (mode !== 'integration') {
+    await run(
+      [
+        join(process.cwd(), 'node_modules/vite/bin/vite.js'),
+        'build',
+        'client',
+        '--config',
+        'client/vite.config.ts',
+        '--outDir',
+        env.TEST_WEB_DIST,
+      ],
+      { ...env, NODE_ENV: 'production' },
+    );
+    await run([require.resolve('@playwright/test/cli'), 'test']);
+  }
 } finally {
   if (mailUp) await new Promise((ok) => smtp.close(ok));
   if (s3Up) await closeStorage();
   if (pgUp) await pg.stop();
   const entries = await readdir(root);
-  if (entries.every((name) => ['pg', 'mail'].includes(name)))
+  if (entries.every((name) => ['pg', 'mail', 'web-dist'].includes(name)))
     await rm(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
   console.log('Disposable services stopped.');
 }

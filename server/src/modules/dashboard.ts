@@ -27,7 +27,6 @@ async function stats(x: Context, storeId?: string) {
 }
 export function dashboards(x: Context) {
   const r = Router();
-  r.use('/studio', role(x, ['CREATOR']));
   r.get('/studio/overview', async (_q, s) => {
     const { store } = studio(s.locals.actor),
       where = { storeId: store.id };

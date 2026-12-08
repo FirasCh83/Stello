@@ -27,7 +27,7 @@ export default defineConfig({
       timeout: 30000,
     },
     {
-      command: `node node_modules/vite/bin/vite.js client --config client/vite.config.ts --port ${process.env.TEST_WEB_PORT}`,
+      command: `node node_modules/vite/bin/vite.js preview client --outDir "${process.env.TEST_WEB_DIST}" --host 127.0.0.1 --strictPort --config client/vite.config.ts --port ${process.env.TEST_WEB_PORT}`,
       url: process.env.APP_ORIGIN!,
       reuseExistingServer: false,
       timeout: 35000,

@@ -14,10 +14,11 @@ Open **http://localhost:5173**. Verification, reset, sale and delivery emails in
 ## What works
 
 - Register with email/password or, when configured, **Continue with Google**. Both use STELLO's own session and creator onboarding; Google sign-in never requests Gmail access. [Google Web client setup](docs/setup.md#continue-with-google-optional).
-- Customize a storefront, avatar, HTTPS social links, one of three themes and grid/list layout. Preview drafts privately. Publish at `/:username`.
+- Email verification, reviewed creator profile, administrator-configured membership offers, separate hosted subscription checkout boundary and verified-payment studio access. The shipped iPay adapter is disabled; there is **no free dashboard bypass**. See [membership flow and migration impact](docs/creator-memberships.md).
+- `/dashboard/store/editor`: customize the actual storefront with an immediate desktop/tablet/mobile preview, scoped private image uploads, palettes, fonts, layout and product presentation. Autosave uses revision checks; publishing at `/:username` is a separate explicit action.
 - Upload and sell versioned PDF, EPUB, ZIP, CSV or TXT resources. Product edits and archival preserve existing purchases. Upload and re-encode covers. Sample landing-page shops are explicitly labeled demos; optional seed adds a real, clearly labeled sample listing with a downloadable file.
 - Guest checkout, authoritative price snapshots, protected receipt status, separate payment/event/order records, verified-event processing, duplicate handling, personal emailed entitlements and expiring signed downloads. The provider gate below applies.
-- Creator orders, confirmed gross revenue, product performance; admin user/creator/access controls, catalog moderation, customer/order/payment/event inspection, reports and audit trail. Free pilot subscriptions only.
+- Creator orders, confirmed gross revenue, product performance; admin user/creator/access controls, catalog moderation, customer/order/payment/event inspection, reports and membership offer management, separate term-payment history and audit trail. Staff access switches control moderation only.
 
 ## Payment status — important
 

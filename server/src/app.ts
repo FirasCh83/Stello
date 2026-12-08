@@ -14,10 +14,16 @@ import { authRoutes } from './modules/auth.js';
 import { catalog } from './modules/catalog.js';
 import { checkout, webhook } from './modules/commerce.js';
 import { delivery } from './modules/delivery.js';
+import { role, studio } from './context.js';
+import { memberships } from './modules/membership.js';
+import { imageRoutes } from './modules/store-images.js';
+import { draftRoutes } from './modules/store-drafts.js';
+import { subscriptionWebhook, gateway } from './modules/subscription-checkout.js';
 import { dashboards } from './modules/dashboard.js';
 export const log = pino({ level: process.env.NODE_ENV === 'test' ? 'silent' : 'info' });
 export function makeApp(x: Context) {
-  if (x.c.NODE_ENV !== 'test' && x.pay.name !== 'ipay') throw Error('Test gateway prohibited');
+  if (x.c.NODE_ENV !== 'test' && (x.pay.name !== 'ipay' || gateway(x).name !== 'ipay'))
+    throw Error('Test gateway prohibited');
   const app = express();
   if (x.c.TRUST_PROXY)
     app.set(
@@ -60,6 +66,11 @@ export function makeApp(x: Context) {
       message: { error: 'Too many requests' },
     }),
   );
+  app.post(
+    '/api/webhooks/ipay/subscription',
+    express.raw({ type: 'application/json', limit: '64kb' }),
+    subscriptionWebhook(x),
+  );
   app.post('/api/webhooks/ipay', express.raw({ type: 'application/json', limit: '64kb' }), webhook(x));
   app.use('/api', (q, _s, n) => {
     if (
@@ -71,7 +82,20 @@ export function makeApp(x: Context) {
   });
   app.use(express.json({ limit: '32kb' }));
   app.use('/api/auth', authRoutes(x));
-  app.use('/api', catalog(x), checkout(x), delivery(x), dashboards(x));
+  app.use('/api/studio', role(x, ['CREATOR']), (_q, s, n) => {
+    studio(s.locals.actor);
+    n();
+  });
+  app.use(
+    '/api',
+    imageRoutes(x),
+    memberships(x),
+    draftRoutes(x),
+    catalog(x),
+    checkout(x),
+    delivery(x),
+    dashboards(x),
+  );
   app.use((_q, s) => s.status(404).json({ error: 'Not found' }));
   const errors: ErrorRequestHandler = (e, _q, s, n) => {
     if (s.headersSent) {
@@ -109,7 +133,7 @@ export function makeApp(x: Context) {
     }
     if (code >= 500)
       log.error({ rid: s.get('X-Request-Id'), code, errorType: e?.name }, 'request failed');
-    s.status(code).json({ error: msg });
+    s.status(code).json({ error: msg, ...(e instanceof HttpError && e.code ? { code: e.code } : {}) });
   };
   app.use(errors);
   return app;

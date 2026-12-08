@@ -1,6 +1,19 @@
 # Verification record · 2026-12-08
 
-**Local catalog pilot: working. iPay sandbox and real-money sales: blocked, not certified.**
+## Creator membership and live editor upgrade
+
+**Production builds passed. `npm run test:stack`: 54 Vitest/Supertest tests across 10 files and 4 Chromium browser tests passed.** The harness applied all seven migrations to fresh PostgreSQL, used private S3-compatible storage and captured SMTP, and served a production frontend bundle from its own temporary directory. It stopped the disposable services at the end.
+
+- Verified registration and email/Google onboarding, private profile review, username/social-link validation, account resumption, explicit plan selection and staff offer management. Verified pending/failed/expired creators cannot read or mutate studio resources; the UI redirect is not the access control.
+- Exercised subscription checkout creation, concurrent starts, verified capture, duplicate notifications, provider lookup outage/recovery, explicit renewal, declined-payment retry, mismatched evidence quarantine and ambiguous creates. No product order or download entitlement is created by a membership payment. The default iPay boundary refused checkout.
+- Verified owner isolation for design, image and product references, publication and unpublication, draft/public image separation and optimistic revision conflicts. In the browser, changed colors, fonts, biography, image, product order/visibility and button shape, used undo/redo, interrupted autosave, typed during an in-flight save, restored publication and resolved a second-tab conflict. Viewed desktop, tablet and mobile previews. The guest purchase test still downloaded the original file bytes and reported the product sale separately.
+- Prisma validation and both Compose configurations passed. Reviewed desktop/mobile checkout and editor screenshots; the browser run writes them under `test-results/`. Vite reported its existing non-fatal Zod comment warnings.
+
+No pilot database migration, live iPay calls, actual payment, recurring debit, public deployment or Docker rollout was performed for this upgrade. See [provider gates](payment-integration.md#platform-subscription-checkout-creator--stello) and [deployment impact](creator-memberships.md#operator-setup).
+
+## Earlier catalog pilot verification (historical baseline)
+
+**Local catalog pilot: working at this earlier check. iPay sandbox and real-money sales: blocked, not certified.**
 
 | Executed check | Result |
 |---|---|

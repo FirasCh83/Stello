@@ -1,3 +1,4 @@
+import { registration, paidFixture } from '../support/membership-data.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
@@ -47,7 +48,7 @@ async function link(to: string, kind: Letter['kind']) {
   return unseal<Letter>(c.APP_KEY, m.sealed).link!.split('#')[1];
 }
 async function signup(ag: typeof a, mail: string, handle: string) {
-  await ag.post('/api/auth/register').set(h).send({ email: mail, password: pw }).expect(201);
+  await ag.post('/api/auth/register').set(h).send(registration(mail, pw)).expect(201);
   await ag
     .post('/api/auth/verify')
     .set(h)
@@ -58,6 +59,7 @@ async function signup(ag: typeof a, mail: string, handle: string) {
     .set(h)
     .send({ displayName: handle, username: handle, name: handle, theme: 'INK' })
     .expect(201);
+  await paidFixture(db, mail);
 }
 async function buy() {
   const o = await buyer
@@ -92,7 +94,7 @@ describe(
     it('registers, verifies, onboards two isolated creators; rejects duplicate registration and invalid login', async () => {
       await signup(a, addr, 'first-studio');
       await signup(b, 'second@example.test', 'second-studio');
-      await base.post('/api/auth/register').set(h).send({ email: addr, password: pw }).expect(409);
+      await base.post('/api/auth/register').set(h).send(registration(addr, pw)).expect(409);
       await base.post('/api/auth/login').set(h).send({ email: addr, password: 'no' }).expect(401);
       const p = (await a.get('/api/auth/me').expect(200)).body;
       store = p.profile.store.id;
@@ -283,7 +285,7 @@ describe(
       await admin
         .post('/api/auth/register')
         .set(h)
-        .send({ email: 'staff@example.test', password: pw })
+        .send(registration('staff@example.test', pw))
         .expect(201);
       await db.user.update({
         where: { email: 'staff@example.test' },

@@ -1,3 +1,4 @@
+import { registration } from '../support/membership-data.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
@@ -152,7 +153,7 @@ describe('Google identity boundary (offline signed OIDC responses)', () => {
       await request(app)
         .post('/api/auth/register')
         .set(h)
-        .send({ email: identity.email, password: 'Local-password-only-01' })
+        .send(registration(identity.email, 'Local-password-only-01'))
         .expect(201);
       if (verified)
         await db.user.update({

@@ -1,10 +1,13 @@
 import type { PrismaClient, Role } from '@prisma/client';
 import type { Config } from './config.js';
+import type { SubscriptionGateway } from './providers/subscription.js';
 import type { PaymentProvider } from './providers/payment.js';
 import type { Storage } from './providers/storage.js';
 import type { RequestHandler, Request, Response } from 'express';
 import { hash, HttpError, token } from './lib.js';
+import { onboardingState } from './subscription-state.js';
 export interface Context {
+  billing?: SubscriptionGateway;
   db: PrismaClient;
   c: Config;
   storage: Storage;
@@ -53,11 +56,16 @@ export function studio(u: Actor) {
     u.profile.store.suspended
   )
     throw new HttpError(403, 'Creator access is paused');
+  if (onboardingState(u) !== 'COMPLETED')
+    throw new HttpError(403, 'An active, verified subscription is required');
   return { profile: u.profile, store: u.profile.store };
 }
 export function privateUser(u: Actor) {
   return {
     id: u.id,
+    fullName: u.fullName,
+    onboarding: onboardingState(u),
+    paidThrough: u.profile?.subscription?.paidThrough ?? null,
     email: u.email,
     role: u.role,
     verified: !!u.verifiedAt,

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
+import { onboardingState } from '../subscription-state.js';
 import type { Config } from '../config.js';
 import { createSession, sessionKey, type Context } from '../context.js';
 import { email, hash, HttpError, seal, token, unseal } from '../lib.js';
@@ -43,7 +44,8 @@ async function creatorForGoogle(x: Context, googleSubject: string, address: stri
     email: true,
     role: true,
     status: true,
-    profile: { select: { id: true } },
+    verifiedAt: true,
+    profile: { select: { subscription: true } },
   } as const;
   const existing = () => x.db.user.findUnique({ where: { googleSubject }, select });
   const known = await existing();
@@ -153,7 +155,14 @@ export function googleAuth(x: Context) {
     if (!user) return back('existing');
     if (user.status !== 'ACTIVE' || user.email !== identity.email) return back('unavailable');
     await createSession(x, user.id, s);
-    s.redirect(303, user.role === 'ADMIN' ? '/admin' : user.profile ? '/studio' : '/onboarding');
+    s.redirect(
+      303,
+      user.role === 'ADMIN'
+        ? '/admin'
+        : user.role !== 'CREATOR' || onboardingState(user) === 'COMPLETED'
+          ? '/studio'
+          : '/onboarding',
+    );
   });
   return r;
 }

@@ -1,3 +1,4 @@
+import { registration, paidFixture } from '../support/membership-data.js';
 import { describe, it, expect, afterAll } from 'vitest';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
@@ -25,7 +26,7 @@ describe('profile media and access controls', { concurrent: false }, () => {
     const resp = await a
       .post('/api/auth/register')
       .set(h)
-      .send({ email: 'media-test@example.test', password: pw })
+      .send(registration('media-test@example.test', pw))
       .expect(201);
     const cookie = String(resp.headers['set-cookie'][0]);
     expect(cookie).toContain('HttpOnly');
@@ -40,23 +41,33 @@ describe('profile media and access controls', { concurrent: false }, () => {
       .set(h)
       .send({ email: 'media-test@example.test', password: pw })
       .expect(200);
+    await db.user.update({
+      where: { email: 'media-test@example.test' },
+      data: { verifiedAt: new Date() },
+    });
     await a
       .post('/api/auth/onboarding')
       .set(h)
       .send({ displayName: 'Media Test', username: 'media-test', name: 'Media shelf', theme: 'CITRUS' })
       .expect(201);
+    await paidFixture(db, 'media-test@example.test');
   });
   it('stores sanitized avatars and covers privately until publication; other creators cannot change them', async () => {
     await other
       .post('/api/auth/register')
       .set(h)
-      .send({ email: 'media-neighbor@example.test', password: pw })
+      .send(registration('media-neighbor@example.test', pw))
       .expect(201);
+    await db.user.update({
+      where: { email: 'media-neighbor@example.test' },
+      data: { verifiedAt: new Date() },
+    });
     await other
       .post('/api/auth/onboarding')
       .set(h)
       .send({ displayName: 'Media Peer', username: 'media-peer', name: 'Peer shelf', theme: 'INK' })
       .expect(201);
+    await paidFixture(db, 'media-neighbor@example.test');
     const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'navy' } })
       .png()
       .toBuffer();
@@ -105,13 +116,14 @@ describe('profile media and access controls', { concurrent: false }, () => {
         bio: '',
         published: true,
       })
-      .expect(403);
+      .expect(409); // Stale legacy publish cannot overwrite the newer avatar draft.
+    await request(app).get('/api/stores/media-test').expect(404);
   });
   it('audits role changes, denies customer studio access and never grants staff via the browser', async () => {
     await staff
       .post('/api/auth/register')
       .set(h)
-      .send({ email: 'media-staff@example.test', password: pw })
+      .send(registration('media-staff@example.test', pw))
       .expect(201);
     await db.user.update({ where: { email: 'media-staff@example.test' }, data: { role: 'ADMIN' } });
     const target = (await a.get('/api/auth/me')).body.id;

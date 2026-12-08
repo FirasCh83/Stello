@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, dinars, useData, useAction } from '../lib';
 import { Data, Empty, Msg, Pager } from '../ui';
+import { PlanAdmin } from './PlanAdmin';
 import { Head, Metrics } from './Studio';
 const labels = {
   users: 'Users',
@@ -125,6 +126,7 @@ export function Admin() {
           </>
         )}
       </Data>
+      <PlanAdmin />
       <nav className="tabs" aria-label="Administration sections">
         {(Object.keys(labels) as Group[]).map((g) => (
           <button

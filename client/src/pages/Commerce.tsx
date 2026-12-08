@@ -1,71 +1,33 @@
+import { StoreRenderer } from '../StoreRenderer';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, ShoppingBag, LockKeyhole } from 'lucide-react';
+import { ArrowLeft, ShoppingBag, LockKeyhole } from 'lucide-react';
 import { api, dinars, useData, type PublicStore, type PublicProduct, type Order } from '../lib';
-import { Brand, Card, Cover, Data, Empty, Field, Footer, Frame, Msg } from '../ui';
+import { Cover, Data, Empty, Field, Frame, Msg } from '../ui';
 export function Storefront({ preview = false }: { preview?: boolean }) {
   const { handle } = useParams();
   const q = useData<PublicStore>(preview ? '/studio/preview' : '/stores/' + handle);
   return (
     <Data q={q}>
       {(s) => (
-        <div className={'theme theme-' + s.theme}>
-          <div className="wrap nav">
-            <Brand />
-            {preview ? (
-              <Link to="/studio/store">Back to editor ↗</Link>
-            ) : (
-              <Link to="/register">Create a studio ↗</Link>
-            )}
-          </div>
-          <main className="wrap section">
-            {preview && <p className="message">Private preview · includes draft products</p>}
-            <div className="creator-intro">
-              <div className="avatar">
-                {s.creator.avatar ? (
-                  <img src={s.creator.avatar} alt="" />
-                ) : (
-                  s.creator.displayName.slice(0, 1)
-                )}
-              </div>
-              <div>
-                <span className="kicker">INDEPENDENT CREATOR / @{s.creator.username}</span>
-                <h1>{s.name}</h1>
-                <strong>{s.creator.displayName}</strong>
-                <p>{s.creator.bio}</p>
-                <div className="actions">
-                  {s.creator.socials.map((link, i) => (
-                    <a href={link} key={i} target="_blank" rel="noopener noreferrer">
-                      {new URL(link).hostname} <ArrowUpRight size={13} />
-                    </a>
-                  ))}
-                </div>
-              </div>
+        <>
+          {preview && (
+            <div className="message between">
+              Private preview · includes draft products{' '}
+              <Link to="/dashboard/store/editor">Back to editor ↗</Link>
             </div>
-            <div className="between">
-              <h2>The collection</h2>
-              <span>{s.products.length} resources</span>
-            </div>
-            {s.products.length ? (
-              <div className={'catalog ' + s.layout.toLowerCase()}>
-                {s.products.map((p) => (
-                  <Card
-                    key={p.id}
-                    p={p}
-                    to={
-                      preview ? `/studio/products/${p.id}/preview` : `/${s.creator.username}/p/${p.id}`
-                    }
-                  />
-                ))}
-              </div>
-            ) : (
-              <Empty>No published resources yet. Check back soon.</Empty>
-            )}
+          )}
+          <main>
+            <StoreRenderer
+              d={s.config}
+              products={s.products}
+              avatar={s.creator.avatar}
+              mode={preview ? 'private' : 'public'}
+            />
           </main>
-          <Footer />
-        </div>
+        </>
       )}
     </Data>
   );

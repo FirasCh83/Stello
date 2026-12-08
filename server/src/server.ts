@@ -3,6 +3,7 @@ import { parseConfig } from './config.js';
 import { makeApp, log } from './app.js';
 import { privateBucket } from './providers/storage.js';
 import { verifyPrivateStorage } from './providers/storage-privacy.js';
+import { maintainSubscriptions } from './modules/subscription-checkout.js';
 import { ipay } from './providers/ipay.js';
 import { reconcilePayments } from './modules/reconcile.js';
 import { flushMail, mailTransport } from './providers/email.js';
@@ -27,7 +28,20 @@ const timer = setInterval(async () => {
     busy = false;
   }
 }, 4000);
-const activeTimers = [timer];
+let maintaining = false;
+const membershipTimer = setInterval(async () => {
+  if (maintaining) return;
+  maintaining = true;
+  try {
+    await maintainSubscriptions(x);
+  } catch {
+    log.error('Membership maintenance unavailable');
+  } finally {
+    maintaining = false;
+  }
+}, 60000);
+membershipTimer.unref();
+const activeTimers = [timer, membershipTimer];
 if (ipay.enabled) {
   let verifying = false;
   const check = setInterval(async () => {

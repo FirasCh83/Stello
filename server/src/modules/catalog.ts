@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import multer from 'multer';
+import { oneFile as form, saveImage } from './store-images.js';
+import { snapshots, changeDraft, revision } from './store-drafts.js';
+import { palettes } from '../shared/store-design.js';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
-import { role, studio, type Context, type Actor } from '../context.js';
+import { studio, type Context, type Actor } from '../context.js';
 import { display, fail, HttpError, id, safeURL, username } from '../lib.js';
-import { image, inspectFile, maxUpload, scan } from '../providers/file-policy.js';
+import { image, inspectFile, scan } from '../providers/file-policy.js';
 export const active: Prisma.StoreWhereInput = {
   published: true,
   suspended: false,
@@ -54,10 +56,6 @@ const productBody = z.strictObject({
   kind: z.enum(['PDF', 'EBOOK', 'TEMPLATE', 'RESOURCE']),
   price: z.number().int().min(1).max(1000000000),
 });
-const form = multer({
-  storage: multer.memoryStorage(),
-  limits: { files: 1, fileSize: maxUpload, fields: 0, parts: 2 },
-}).single('file');
 async function own(x: Context, u: Actor, pid: unknown) {
   const { store } = studio(u);
   const p = await x.db.product.findFirst({
@@ -75,6 +73,9 @@ async function profilePage(x: Context, where: Prisma.StoreWhereInput, preview = 
       theme: true,
       layout: true,
       published: true,
+      draftConfig: preview,
+      publishedConfig: true,
+      publishedRevision: true,
       creator: {
         select: {
           id: true,
@@ -94,11 +95,30 @@ async function profilePage(x: Context, where: Prisma.StoreWhereInput, preview = 
   });
   if (!data) throw new HttpError(404, 'Store not found');
   const { avatarKey, ...creator } = data.creator;
+  const { draft, publishedConfig } = snapshots(
+    { ...data, draftConfig: data.draftConfig ?? null },
+    data.creator,
+  );
+  const d = preview ? draft : (publishedConfig ?? draft);
+  const visible = new Set(data.products.map((p) => p.id));
   return {
-    ...data,
+    id: data.id,
+    published: data.published,
+    name: d.name,
+    theme: d.theme,
+    layout: d.layout,
+    config: { ...d, order: d.order.filter((id) => visible.has(id)) },
     creator: {
       ...creator,
-      avatar: avatarKey ? `/api/${preview ? 'studio/' : ''}media/avatar/${creator.id}` : null,
+      username: d.username,
+      displayName: d.displayName,
+      bio: d.bio,
+      socials: d.socials,
+      avatar: d.avatarId
+        ? preview
+          ? `/api/onboarding/images/${d.avatarId}`
+          : `/api/media/avatar/${creator.id}?v=${d.avatarId}`
+        : null,
     },
     products: data.products.map((p) => card(p, preview)),
   };
@@ -144,7 +164,7 @@ export function catalog(x: Context) {
     await x.db.report.create({ data: { productId: p.id, reason } });
     s.status(201).json({ ok: true });
   });
-  r.use('/studio', role(x, ['CREATOR']));
+
   r.get('/studio/preview', async (_q, s) =>
     s.json(await profilePage(x, { id: studio(s.locals.actor).store.id }, true)),
   );
@@ -161,20 +181,30 @@ export function catalog(x: Context) {
         theme: z.enum(['INK', 'CITRUS', 'ATELIER']),
         layout: z.enum(['GRID', 'LIST']),
         published: z.boolean(),
+        revision: revision.optional(),
       })
       .parse(q.body);
-    if (a.published && !u.verifiedAt) fail(403, 'Verify your email before publishing');
-    await x.db.$transaction([
-      x.db.creatorProfile.update({
-        where: { id: profile.id },
-        data: { displayName: a.displayName, username: a.username, bio: a.bio, socials: a.socials },
+    const snap = snapshots(store, profile).draft;
+    const { published, revision: expected, ...settings } = a;
+    const config = {
+      ...snap,
+      ...settings,
+      colors: snap.theme === a.theme ? snap.colors : palettes[a.theme],
+    };
+    // Legacy single-submit clients can bootstrap revision zero; never silently clobber a newer draft.
+    if (!published && store.published) throw new HttpError(409, 'Use the versioned unpublish action');
+    s.json(await changeDraft(x, u, expected ?? 0, published ? 'publish' : 'save', config));
+  });
+  r.post('/studio/avatar', form, async (q, s) => {
+    const u: Actor = s.locals.actor,
+      { store, profile } = studio(u);
+    const asset = await saveImage(x, u.id, q.file);
+    s.status(201).json(
+      await changeDraft(x, u, store.revision, 'save', {
+        ...snapshots(store, profile).draft,
+        avatarId: asset.id,
       }),
-      x.db.store.update({
-        where: { id: store.id },
-        data: { name: a.name, theme: a.theme, layout: a.layout, published: a.published },
-      }),
-    ]);
-    s.json({ ok: true });
+    );
   });
   r.get('/studio/products', async (_q, s) => {
     const { store } = studio(s.locals.actor);
@@ -226,13 +256,12 @@ export function catalog(x: Context) {
     await x.db.product.update({ where: { id: p.id }, data: { status: 'ARCHIVED' } });
     s.sendStatus(204);
   });
-  for (const key of ['avatar', 'cover', 'file'] as const) {
-    const path = key === 'avatar' ? '/studio/avatar' : `/studio/products/:id/${key}`;
+  for (const key of ['cover', 'file'] as const) {
+    const path = `/studio/products/:id/${key}`;
     r.post(
       path,
       async (q, s, next) => {
-        const { profile } = studio(s.locals.actor);
-        s.locals.owner = key === 'avatar' ? profile : await own(x, s.locals.actor, q.params.id);
+        s.locals.owner = await own(x, s.locals.actor, q.params.id);
         next();
       },
       form,
@@ -257,14 +286,12 @@ export function catalog(x: Context) {
             await x.db.productFile.create({
               data: { ...info, productId: owner.id, key: object, size: bytes.length, scanned },
             });
-          else if (key === 'avatar')
-            await x.db.creatorProfile.update({ where: { id: owner.id }, data: { avatarKey: object } });
           else await x.db.product.update({ where: { id: owner.id }, data: { coverKey: object } });
         } catch (e) {
           await x.storage.remove(object).catch(() => {});
           throw e;
         }
-        const old = key === 'avatar' ? owner.avatarKey : key === 'cover' ? owner.coverKey : null;
+        const old = key === 'cover' ? owner.coverKey : null;
         if (old) await x.storage.remove(old).catch(() => {});
         s.status(201).json({ ok: true });
       },

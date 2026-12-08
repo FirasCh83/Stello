@@ -9,4 +9,6 @@
 7. Verification: unit + Supertest/real PostgreSQL + Playwright; isolate provider fixtures. Actual third-party sandbox certification is a separate release gate.
 8. Deployment: independent containers, private DB/storage, SMTP and TLS/secret setup, restore and monitoring runbooks. No real rollout without owner approval.
 
+9. Paid creator onboarding and versioned live editor: implemented independently of provider certification. See [creator memberships](creator-memberships.md) for migration impact, operator configuration and unsupported operations.
+
 Document executed checks and external gates in README. No staging environment, DNS, real merchant credentials or real customer data assumed.

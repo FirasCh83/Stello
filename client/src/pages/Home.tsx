@@ -71,7 +71,7 @@ export function Home() {
                 Explore how it works
               </a>
             </div>
-            <p className="note">Free creator pilot · TND pricing · Digital delivery</p>
+            <p className="note">Creator memberships · TND pricing · Digital delivery</p>
           </div>
           <div className="poster">
             <span className="poster-label">STELLO / STORE STUDY 01</span>
@@ -162,7 +162,7 @@ export function Home() {
             ],
             [
               'Can I accept real payments today?',
-              'Live checkout is disabled until the iPay technical and merchant arrangements are verified. You can build and publish your catalog in the pilot.',
+              'Live checkout is disabled until the iPay technical and merchant arrangements are verified. You can set up your creator profile now; studio access requires a verified membership payment.',
             ],
           ].map(([a, b]) => (
             <details key={a}>

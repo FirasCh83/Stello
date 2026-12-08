@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { KeyRound } from 'lucide-react';
-import { api, cache, upload, type User } from '../lib';
+import { api, cache, useMe, type User } from '../lib';
 import { Field, Frame, Msg } from '../ui';
 import { GoogleSignIn } from './GoogleSignIn';
 const schemas = {
-  register: z.object({ email: z.email(), password: z.string().min(12).max(128) }),
+  register: z.object({
+    fullName: z.string().trim().min(2).max(100),
+    email: z.email(),
+    password: z.string().min(12).max(128),
+    passwordConfirmation: z.string(),
+  }),
   login: z.object({ email: z.email(), password: z.string().min(1) }),
   forgot: z.object({ email: z.email() }),
   reset: z.object({ password: z.string().min(12).max(128) }),
@@ -17,7 +22,7 @@ const schemas = {
 const copy = {
   register: [
     'Create your studio',
-    'Set up an account, then make your storefront your own.',
+    'Verify your email, choose your plan and activate your membership to open your studio.',
     'Create account',
   ],
   login: ['Welcome back.', 'Sign in to manage your STELLO studio.', 'Sign in'],
@@ -36,9 +41,13 @@ const copy = {
 export function Auth({ mode }: { mode: keyof typeof schemas }) {
   const nav = useNavigate();
   const [cap] = useState(() => window.location.hash.slice(1));
-  const f = useForm<{ email: string; password: string }>();
+  const existing = useMe(mode === 'register');
+  type Values = { email: string; password: string; fullName: string; passwordConfirmation: string };
+  const f = useForm<Values>();
   const m = useMutation({
-    mutationFn: async (v: { email: string; password: string }) => {
+    mutationFn: async (v: Values) => {
+      if (mode === 'register' && v.password !== v.passwordConfirmation)
+        throw Error('Passwords do not match.');
       const data = schemas[mode].parse(v);
       await api('/auth/' + mode, 'POST', {
         ...data,
@@ -48,18 +57,40 @@ export function Auth({ mode }: { mode: keyof typeof schemas }) {
         cache.clear();
         const u = await api<User>('/auth/me');
         cache.setQueryData(['/auth/me'], u);
-        nav(u.role === 'ADMIN' ? '/admin' : u.profile ? '/studio' : '/onboarding', { replace: true });
+        nav(
+          u.role === 'ADMIN'
+            ? '/admin'
+            : u.role === 'CUSTOMER' || u.onboarding === 'COMPLETED'
+              ? '/studio'
+              : '/onboarding',
+          { replace: true },
+        );
       } else if (mode === 'verify') {
         await cache.invalidateQueries();
-        history.replaceState(null, '', location.pathname);
-      } else if (mode === 'reset') history.replaceState(null, '', location.pathname);
+        history.replaceState(history.state, '', location.pathname);
+      } else if (mode === 'reset') history.replaceState(history.state, '', location.pathname);
     },
   });
+  if (mode === 'register' && existing.data)
+    return (
+      <Navigate
+        replace
+        to={
+          existing.data.role === 'ADMIN'
+            ? '/admin'
+            : existing.data.onboarding === 'COMPLETED'
+              ? '/studio'
+              : '/onboarding'
+        }
+      />
+    );
   return (
     <Frame>
       <section className="auth panel">
         <KeyRound />
-        <span className="eyebrow">CREATOR ACCOUNT</span>
+        <span className="eyebrow">
+          {mode === 'register' ? 'CREATOR SETUP / 01 · ACCOUNT' : 'CREATOR ACCOUNT'}
+        </span>
         <h1>{copy[mode][0]}</h1>
         <p>{copy[mode][1]}</p>
         {(mode === 'login' || mode === 'register') && <GoogleSignIn />}
@@ -85,6 +116,17 @@ export function Auth({ mode }: { mode: keyof typeof schemas }) {
           </div>
         ) : (
           <form onSubmit={f.handleSubmit((v) => m.mutate(v))} className="stack">
+            {mode === 'register' && (
+              <Field label="Full name">
+                <input
+                  required
+                  autoComplete="name"
+                  minLength={2}
+                  maxLength={100}
+                  {...f.register('fullName')}
+                />
+              </Field>
+            )}
             {['register', 'login', 'forgot'].includes(mode) && (
               <Field label="Email">
                 <input type="email" autoComplete="email" required {...f.register('email')} />
@@ -99,6 +141,17 @@ export function Auth({ mode }: { mode: keyof typeof schemas }) {
                   minLength={mode === 'login' ? 1 : 12}
                   maxLength={128}
                   {...f.register('password')}
+                />
+              </Field>
+            )}
+            {mode === 'register' && (
+              <Field label="Confirm password">
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  maxLength={128}
+                  {...f.register('passwordConfirmation')}
                 />
               </Field>
             )}
@@ -119,152 +172,5 @@ export function Auth({ mode }: { mode: keyof typeof schemas }) {
         )}
       </section>
     </Frame>
-  );
-}
-export type ProfileFields = {
-  displayName: string;
-  username: string;
-  bio: string;
-  social: string;
-  name: string;
-  theme: 'INK' | 'CITRUS' | 'ATELIER';
-  layout: 'GRID' | 'LIST';
-  published: boolean;
-};
-export const defaultProfile: ProfileFields = {
-  displayName: '',
-  username: '',
-  bio: '',
-  social: '',
-  name: '',
-  theme: 'INK',
-  layout: 'GRID',
-  published: false,
-};
-export function ProfileForm({ initial, setup = false }: { initial: ProfileFields; setup?: boolean }) {
-  const f = useForm<ProfileFields>({ defaultValues: initial });
-  const [step, setStep] = useState(setup ? 1 : 2),
-    [file, setFile] = useState<File>(),
-    [partial, setPartial] = useState(false);
-  const nav = useNavigate();
-  const m = useMutation({
-    mutationFn: async (v: ProfileFields) => {
-      const { social, published, ...rest } = v;
-      const socials = social
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (
-        socials.length > 5 ||
-        socials.some((s) => !z.url({ protocol: /^https$/ }).safeParse(s).success)
-      )
-        throw Error('Add up to five HTTPS links, one per line.');
-      if (!partial) {
-        await api(setup ? '/auth/onboarding' : '/studio/store', setup ? 'POST' : 'PATCH', {
-          ...rest,
-          socials,
-          ...(setup ? {} : { published }),
-        });
-        if (setup) setPartial(true);
-      }
-      if (file) await upload('/studio/avatar', file);
-      await cache.invalidateQueries();
-      if (setup) nav('/studio', { replace: true });
-    },
-  });
-  const showProfile = !setup || step === 1;
-  const canNext = async () => {
-    if (await f.trigger(['displayName', 'username'])) setStep(2);
-  };
-  return (
-    <form
-      className="stack"
-      onSubmit={f.handleSubmit((v) => (setup && step === 1 ? canNext() : m.mutate(v)))}
-    >
-      {setup && (
-        <div className="step">
-          STEP {step} OF 2 · {step === 1 ? 'YOUR IDENTITY' : 'YOUR STOREFRONT'}
-        </div>
-      )}
-      {showProfile && (
-        <>
-          <Field label="Display name">
-            <input
-              required
-              minLength={2}
-              maxLength={80}
-              {...f.register('displayName', { required: true, minLength: 2 })}
-            />
-          </Field>
-          <Field label="Username" hint="Your store URL: stello.tn/username">
-            <input
-              required
-              pattern="[a-z][a-z0-9\-]{2,31}"
-              {...f.register('username', { required: true, pattern: /^[a-z][a-z0-9-]{2,31}$/ })}
-            />
-          </Field>
-          <Field label="Short bio">
-            <textarea rows={3} maxLength={500} {...f.register('bio')} />
-          </Field>
-          <Field label="Social links" hint="One HTTPS link per line, up to five.">
-            <textarea rows={2} {...f.register('social')} />
-          </Field>
-          <Field label="Profile image" hint="Optional · JPEG, PNG or WebP">
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(e) => setFile(e.target.files?.[0])}
-            />
-          </Field>
-        </>
-      )}
-      {(!setup || step === 2) && (
-        <>
-          <Field label="Store name">
-            <input required maxLength={80} minLength={2} {...f.register('name')} />
-          </Field>
-          <Field label="Store theme">
-            <select {...f.register('theme')}>
-              <option value="INK">Ink · Midnight & violet</option>
-              <option value="CITRUS">Citrus · Cream & tangerine</option>
-              <option value="ATELIER">Atelier · Rose & plum</option>
-            </select>
-          </Field>
-          <Field label="Product layout">
-            <select {...f.register('layout')}>
-              <option value="GRID">Gallery grid</option>
-              <option value="LIST">Editorial list</option>
-            </select>
-          </Field>
-          {!setup && (
-            <label className="check">
-              <input type="checkbox" {...f.register('published')} /> Publish my storefront
-            </label>
-          )}
-        </>
-      )}
-      <Msg error={m.error} ok={m.isSuccess ? 'Store saved.' : undefined} />
-      {partial && m.isError && (
-        <p>
-          Your profile is saved. Retry the image or <Link to="/studio">continue to your studio</Link>.
-        </p>
-      )}
-      <div className="actions">
-        {setup && step === 2 && !partial && (
-          <button type="button" className="secondary" onClick={() => setStep(1)}>
-            Back
-          </button>
-        )}
-        <button disabled={m.isPending}>
-          {m.isPending
-            ? 'Saving…'
-            : setup
-              ? step === 1
-                ? 'Continue to storefront'
-                : 'Open my studio'
-              : 'Save store'}
-        </button>
-      </div>
-    </form>
   );
 }

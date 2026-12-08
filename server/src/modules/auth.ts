@@ -1,11 +1,12 @@
 import { Router } from 'express';
+import { saveProfile } from './membership.js';
 import { googleAuth } from './google-auth.js';
 import { Prisma, type TokenKind } from '@prisma/client';
 import argon2 from 'argon2';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import { actor, createSession, privateUser, role, sessionKey, type Context } from '../context.js';
-import { display, email, fail, hash, HttpError, password, token, username, safeURL } from '../lib.js';
+import { email, hash, HttpError, password, token } from '../lib.js';
 import { queue } from '../providers/email.js';
 const options = { type: argon2.argon2id, memoryCost: 32768, timeCost: 3, parallelism: 1 };
 const dummy = argon2.hash(token(), options);
@@ -49,10 +50,23 @@ export function authRoutes(x: Context) {
   );
   r.use(googleAuth(x));
   r.post('/register', async (q, s) => {
-    const a = z.strictObject({ email, password }).parse(q.body);
+    const a = z
+      .strictObject({
+        email,
+        password,
+        fullName: z.string().trim().min(2).max(100),
+        passwordConfirmation: z.string().max(128),
+      })
+      .refine((v) => v.password === v.passwordConfirmation, {
+        message: 'Passwords do not match',
+        path: ['passwordConfirmation'],
+      })
+      .parse(q.body);
     const passwordHash = await argon2.hash(a.password, options);
     const u = await x.db.$transaction(async (tx) => {
-      const user = await tx.user.create({ data: { email: a.email, passwordHash } });
+      const user = await tx.user.create({
+        data: { email: a.email, fullName: a.fullName, passwordHash },
+      });
       await issue(tx, x, user, 'VERIFY');
       return user;
     });
@@ -121,32 +135,6 @@ export function authRoutes(x: Context) {
       s.json({ ok: true });
     });
   }
-  r.post('/onboarding', role(x, ['CREATOR']), async (q, s) => {
-    const u = s.locals.actor;
-    if (u.profile) fail(409, 'Profile already exists');
-    const a = z
-      .strictObject({
-        displayName: display,
-        username,
-        bio: z.string().trim().max(500).default(''),
-        socials: z.array(safeURL).max(5).default([]),
-        name: display,
-        theme: z.enum(['INK', 'CITRUS', 'ATELIER']),
-        layout: z.enum(['GRID', 'LIST']).default('GRID'),
-      })
-      .parse(q.body);
-    await x.db.creatorProfile.create({
-      data: {
-        userId: u.id,
-        username: a.username,
-        displayName: a.displayName,
-        bio: a.bio,
-        socials: a.socials,
-        store: { create: { name: a.name, theme: a.theme, layout: a.layout } },
-        subscription: { create: {} },
-      },
-    });
-    s.status(201).json({ ok: true });
-  });
+  r.post('/onboarding', role(x, ['CREATOR']), saveProfile(x));
   return r;
 }

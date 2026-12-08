@@ -11,6 +11,7 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -26,42 +27,7 @@ export const email = z
   .max(254)
   .transform((s) => s.toLowerCase());
 export const password = z.string().min(12, 'Use at least 12 characters').max(128);
-export const display = z.string().trim().min(2).max(80);
-const reserved = new Set([
-  'api',
-  'studio',
-  'admin',
-  'register',
-  'login',
-  'logout',
-  'reset',
-  'forgot',
-  'verify',
-  'onboarding',
-  'checkout',
-  'receipt',
-  'delivery',
-  'demo',
-  'assets',
-  'status',
-  'www',
-  'preview',
-  'account',
-  'report',
-]);
-export const username = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(/^[a-z][a-z0-9-]{2,31}$/, 'Use 3–32 lowercase letters, numbers or hyphens')
-  .refine((x) => !reserved.has(x), 'This name is reserved');
-export const safeURL = z
-  .url({ protocol: /^https$/ })
-  .max(400)
-  .refine((s) => {
-    const u = new URL(s);
-    return !u.username && !u.password;
-  }, 'Use a public HTTPS link');
+export { display, username, safeURL } from './shared/store-design.js';
 export function seal(key: string, value: unknown) {
   const iv = randomBytes(12),
     c = createCipheriv('aes-256-gcm', Buffer.from(key, 'hex'), iv);

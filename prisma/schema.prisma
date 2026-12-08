@@ -71,6 +71,8 @@ enum Review {
 model User {
   id            String          @id @default(uuid()) @db.Uuid
   email         String          @unique @db.VarChar(254)
+  fullName      String?         @db.VarChar(100)
+  images        StoreImage[]
   passwordHash  String?
   googleSubject String?         @unique @db.VarChar(255)
   role          Role            @default(CREATOR)
@@ -127,18 +129,33 @@ model CreatorProfile {
 }
 
 model Store {
-  id        String         @id @default(uuid()) @db.Uuid
-  creatorId String         @unique @db.Uuid
-  creator   CreatorProfile @relation(fields: [creatorId], references: [id], onDelete: Restrict)
-  name      String         @db.VarChar(80)
-  theme     Theme          @default(INK)
-  layout    Layout         @default(GRID)
-  published Boolean        @default(false)
-  suspended Boolean        @default(false)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  products  Product[]
-  orders    Order[]
+  id                String         @id @default(uuid()) @db.Uuid
+  creatorId         String         @unique @db.Uuid
+  creator           CreatorProfile @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  name              String         @db.VarChar(80)
+  theme             Theme          @default(INK)
+  layout            Layout         @default(GRID)
+  published         Boolean        @default(false)
+  suspended         Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  products          Product[]
+  orders            Order[]
+  draftConfig       Json?
+  publishedConfig   Json?
+  revision          Int            @default(0)
+  publishedRevision Int?
+  publishedAt       DateTime?
+}
+
+model StoreImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  key       String   @unique
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 model Product {
@@ -320,12 +337,99 @@ model DownloadEvent {
 }
 
 model PlatformSubscription {
-  id        String         @id @default(uuid()) @db.Uuid
-  creatorId String         @unique @db.Uuid
-  creator   CreatorProfile @relation(fields: [creatorId], references: [id], onDelete: Restrict)
-  access    Access         @default(PILOT)
-  plan      String         @default("FREE_PILOT")
-  updatedAt DateTime       @updatedAt
+  id                      String                @id @default(uuid()) @db.Uuid
+  creatorId               String                @unique @db.Uuid
+  creator                 CreatorProfile        @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  access                  Access                @default(ACTIVE) // Staff moderation only; never proof of payment.
+  legacyPlan              String?               @map("plan")
+  planId                  String?               @db.Uuid
+  plan                    SubscriptionPlan?     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  status                  SubscriptionStatus    @default(INCOMPLETE)
+  provider                String?
+  providerSubscriptionRef String?
+  interval                BillingInterval?
+  amount                  Int?
+  currency                String                @default("TND") @db.Char(3)
+  startedAt               DateTime?
+  paidThrough             DateTime?
+  nextBillingAt           DateTime?
+  cancelledAt             DateTime?
+  lastSuccessfulAt        DateTime?
+  lastFailedAt            DateTime?
+  completedAt             DateTime?
+  updatedAt               DateTime              @updatedAt
+  payments                SubscriptionPayment[]
+
+  @@unique([provider, providerSubscriptionRef])
+  @@index([status, paidThrough])
+}
+
+enum SubscriptionStatus {
+  INCOMPLETE
+  PENDING_PAYMENT
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+  PAYMENT_FAILED
+}
+
+enum BillingInterval {
+  MONTH
+  YEAR
+}
+
+// Offers are immutable except availability. Publish a replacement offer to change terms.
+model SubscriptionPlan {
+  id            String                 @id @default(uuid()) @db.Uuid
+  name          String                 @db.VarChar(80)
+  amount        Int
+  currency      String                 @default("TND") @db.Char(3)
+  interval      BillingInterval
+  features      String[]
+  conditions    String                 @db.VarChar(1500)
+  available     Boolean                @default(false)
+  createdAt     DateTime               @default(now())
+  subscriptions PlatformSubscription[]
+  payments      SubscriptionPayment[]
+}
+
+model SubscriptionPayment {
+  id             String               @id @default(uuid()) @db.Uuid
+  subscriptionId String               @db.Uuid
+  subscription   PlatformSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  planId         String               @db.Uuid
+  plan           SubscriptionPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+  provider       String
+  reference      String?
+  beneficiary    String
+  sealedCheckout String?
+  status         PaymentStatus        @default(CREATED)
+  held           Boolean              @default(false)
+  amount         Int
+  currency       String               @default("TND") @db.Char(3)
+  interval       BillingInterval
+  acceptedAt     DateTime             @default(now())
+  verifiedAt     DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  events         SubscriptionEvent[]
+
+  @@unique([provider, reference])
+  @@index([subscriptionId, createdAt])
+}
+
+model SubscriptionEvent {
+  id        String              @id @default(uuid()) @db.Uuid
+  provider  String
+  eventId   String
+  paymentId String              @db.Uuid
+  payment   SubscriptionPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  bodyHash  String
+  result    String
+  createdAt DateTime            @default(now())
+
+  @@unique([provider, eventId])
 }
 
 model AuditLog {

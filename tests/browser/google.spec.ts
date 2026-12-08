@@ -1,9 +1,11 @@
+import { enroll } from '../support/browser-membership.js';
 import { test, expect } from '@playwright/test';
 
 test('Continue with Google: cancel, create a studio, sign out and return to the same studio', async ({
   page,
   context,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   let cancel = true;
   // The browser never contacts Google. Stand in for its consent page, not STELLO's API.
   await context.route('https://**/*', async (route) => {
@@ -30,12 +32,7 @@ test('Continue with Google: cancel, create a studio, sign out and return to the 
   await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Continue with Google' }).click();
   await expect(page).toHaveURL(/\/onboarding$/);
-  await page.getByLabel('Display name').fill('Google Pilot');
-  await page.getByLabel('Username').fill('google-pilot');
-  await page.getByRole('button', { name: 'Continue to storefront' }).click();
-  await page.getByLabel('Store name').fill('Google Pilot Studio');
-  await page.getByRole('button', { name: 'Open my studio' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome, Google Pilot.' })).toBeVisible();
+  await enroll(page, 'Google Pilot', 'google-pilot', 'Google Pilot Studio');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole('button', { name: 'Continue with Google' }).click();

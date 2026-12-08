@@ -10,4 +10,10 @@ Private object storage: never serve the bucket as a website or attach a public R
 
 Use TLS on browser, SMTP and production S3 connections; isolate and authenticate DB and scanner network. Logs use route templates and request IDs, not raw URLs, cookies, headers or email bodies. No production test payment provider or magic mark-paid URL. Fraud controls and provider gates in payment-integration.md. Receipt ID without browser capability cannot reveal order state. Store suspend/retire stops new sales; access to previously purchased non-revoked files does not depend on new publication.
 
+## Membership and storefront editing
+
+The API checks creator role, verification, store moderation, membership status, completed activation and the paid-through clock on **every `/studio` request**, including media. Incomplete creators can only manage their own setup and billing. A DB uniqueness guard and subscription-row lock prevent concurrent outstanding checkouts. Signatures and a separate authoritative lookup bind capture to the STELLO platform merchant and a specific membership attempt. No creator or admin endpoint grants paid access. Hosted checkout URLs are encrypted at rest and only resumed by their owner.
+
+Only a strict shared design schema is persisted: validated HTTPS links, six-digit colors, bounded text, fixed font/layout choices, and owner-checked product/image IDs. Drafts cannot replace live bytes or canonical public identity. All mutations check a store-scoped revision. Local blob image previews are allowed by `img-src`; script and frame restrictions are unchanged.
+
 Monitor failed/outstanding outbox jobs, signature errors/mismatches and pending attempts. Delivery is at-least-once, with a stable SMTP Message-ID; a crash after SMTP acceptance can resend the same message but cannot duplicate a sale. Keep reset links short-lived. Establish a documented privacy/retention plan for Tunisian customer data, controller/processor contracts, access and erasure requests; redact PII from non-operational exports. No claim of legal compliance, payment certification or independent security audit.
