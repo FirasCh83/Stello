@@ -1,0 +1,8 @@
+# Code formatting
+node_modules/
+**/dist/
+.local/
+coverage/
+test-results/
+playwright-report/
+package-lock.json

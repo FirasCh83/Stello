@@ -1,0 +1,65 @@
+name: stello
+x-api-env: &api-env
+  NODE_ENV: development
+  PORT: 4100
+  APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
+  DATABASE_URL: postgresql://stello:${POSTGRES_PASSWORD:?run node scripts/init-local.mjs}@db:5432/stello
+  APP_KEY: ${APP_KEY:?set a random key}
+  S3_ENDPOINT: http://storage:9000
+  S3_BUCKET: stello-private
+  S3_REGION: us-east-1
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set storage user}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?set storage password}
+  SMTP_HOST: mail
+  SMTP_PORT: 1025
+  SMTP_FROM: STELLO <studio@example.test>
+  TRUST_PROXY: loopback, uniquelocal
+  PAYMENTS: disabled
+  SCAN_MODE: ${SCAN_MODE:-development-unscanned}
+  CLAMD_HOST: clamd
+  CLAMD_PORT: 3310
+services:
+  db:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: stello, POSTGRES_DB: stello, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set local password}"}
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck: {test: [CMD-SHELL, "pg_isready -U stello -d stello"], interval: 5s, timeout: 3s, retries: 20}
+  storage:
+    image: versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    command: ["--port", ":9000", "posix", "/data"]
+    environment: {ROOT_ACCESS_KEY: "${S3_ACCESS_KEY:?set storage user}", ROOT_SECRET_KEY: "${S3_SECRET_KEY:?set storage password}"}
+    ports: ["127.0.0.1:59000:9000"]
+    volumes: ["objects:/data"]
+  mail:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:58025:8025", "127.0.0.1:51025:1025"]
+  migrate:
+    build: {context: ., dockerfile: server/Dockerfile, target: migrate}
+    environment: {DATABASE_URL: "postgresql://stello:${POSTGRES_PASSWORD}@db:5432/stello"}
+    depends_on: {db: {condition: service_healthy}}
+  bucket:
+    build: {context: ., dockerfile: server/Dockerfile, target: runtime}
+    environment: *api-env
+    command: [node, scripts/init-bucket.mjs]
+    depends_on: {storage: {condition: service_started}}
+    restart: "on-failure:3"
+  api:
+    build: {context: ., dockerfile: server/Dockerfile, target: runtime}
+    environment:
+      <<: *api-env
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    ports: ["127.0.0.1:4100:4100"]
+    depends_on: {migrate: {condition: service_completed_successfully}, bucket: {condition: service_completed_successfully}, mail: {condition: service_started}}
+    healthcheck: {test: [CMD, node, -e, "fetch('http://127.0.0.1:4100/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 5s, timeout: 3s, retries: 20}
+  web:
+    build: {context: ., dockerfile: client/Dockerfile}
+    ports: ["127.0.0.1:5173:8080"]
+    depends_on: {api: {condition: service_healthy}}
+  clamd:
+    image: clamav/clamav:stable
+    profiles: [scan]
+    ports: ["127.0.0.1:53310:3310"]
+    volumes: ["signatures:/var/lib/clamav"]
+volumes: {pg: {}, objects: {}, signatures: {}}

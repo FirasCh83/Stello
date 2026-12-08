@@ -1,0 +1,21 @@
+name: Verify STELLO
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: npm ci
+      - run: npm run build
+      - run: python -m venv .local/visual-env && .local/visual-env/bin/python -m pip install 'moto[server]>=5.1,<6'
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:stack
+      - run: docker compose --env-file .env.example config --quiet
+      - run: docker compose --env-file deploy/production.env.example -f deploy/compose.production.yml config --quiet

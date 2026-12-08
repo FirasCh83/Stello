@@ -1,0 +1,362 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  CREATOR
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum Theme {
+  INK
+  CITRUS
+  ATELIER
+}
+
+enum Layout {
+  GRID
+  LIST
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+  REFUNDED
+}
+
+enum TokenKind {
+  VERIFY
+  RESET
+}
+
+enum Access {
+  PILOT
+  ACTIVE
+  PAUSED
+}
+
+enum Review {
+  OPEN
+  RESOLVED
+}
+
+model User {
+  id            String          @id @default(uuid()) @db.Uuid
+  email         String          @unique @db.VarChar(254)
+  passwordHash  String?
+  googleSubject String?         @unique @db.VarChar(255)
+  role          Role            @default(CREATOR)
+  status        AccountStatus   @default(ACTIVE)
+  verifiedAt    DateTime?
+  createdAt     DateTime        @default(now())
+  profile       CreatorProfile?
+  sessions      Session[]
+  tokens        AccountToken[]
+  audits        AuditLog[]
+}
+
+// Browser-bound, one-time OAuth state. Only the API can decrypt the verifier and nonce.
+model GoogleLoginAttempt {
+  hash      String   @id
+  sealed    String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model Session {
+  hash      String   @id
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AccountToken {
+  hash      String    @id
+  kind      TokenKind
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId, kind])
+}
+
+model CreatorProfile {
+  id           String                @id @default(uuid()) @db.Uuid
+  userId       String                @unique @db.Uuid
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  username     String                @unique @db.VarChar(32)
+  displayName  String                @db.VarChar(80)
+  bio          String                @default("") @db.VarChar(500)
+  socials      String[]              @default([])
+  avatarKey    String?
+  createdAt    DateTime              @default(now())
+  store        Store?
+  subscription PlatformSubscription?
+}
+
+model Store {
+  id        String         @id @default(uuid()) @db.Uuid
+  creatorId String         @unique @db.Uuid
+  creator   CreatorProfile @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  name      String         @db.VarChar(80)
+  theme     Theme          @default(INK)
+  layout    Layout         @default(GRID)
+  published Boolean        @default(false)
+  suspended Boolean        @default(false)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  products  Product[]
+  orders    Order[]
+}
+
+model Product {
+  id          String        @id @default(uuid()) @db.Uuid
+  storeId     String        @db.Uuid
+  store       Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  title       String        @db.VarChar(120)
+  slug        String        @db.VarChar(80)
+  description String        @db.VarChar(4000)
+  kind        String        @db.VarChar(20)
+  coverKey    String?
+  price       Int
+  currency    String        @default("TND") @db.Char(3)
+  status      ProductStatus @default(DRAFT)
+  moderated   Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  files       ProductFile[]
+  items       OrderItem[]
+  reports     Report[]
+
+  @@unique([storeId, slug])
+  @@index([storeId, status])
+}
+
+model ProductFile {
+  id        String      @id @default(uuid()) @db.Uuid
+  productId String      @db.Uuid
+  product   Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  key       String      @unique
+  filename  String
+  mime      String
+  size      Int
+  scanned   Boolean
+  createdAt DateTime    @default(now())
+  items     OrderItem[]
+
+  @@index([productId, createdAt])
+}
+
+model Order {
+  id          String       @id @default(uuid()) @db.Uuid
+  storeId     String       @db.Uuid
+  store       Store        @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  buyerName   String       @db.VarChar(100)
+  buyerEmail  String       @db.VarChar(254)
+  receiptHash String       @unique
+  status      OrderStatus  @default(PENDING)
+  amount      Int
+  currency    String       @default("TND") @db.Char(3)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  items       OrderItem[]
+  payments    Payment[]
+  sale        CreatorSale?
+
+  @@index([storeId, createdAt])
+  @@index([buyerEmail])
+}
+
+model OrderItem {
+  id          String       @id @default(uuid()) @db.Uuid
+  orderId     String       @db.Uuid
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  productId   String       @db.Uuid
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  fileId      String       @db.Uuid
+  file        ProductFile  @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  title       String
+  amount      Int
+  entitlement Entitlement?
+
+  @@unique([orderId, productId])
+}
+
+model Payment {
+  id          String           @id @default(uuid()) @db.Uuid
+  orderId     String           @db.Uuid
+  order       Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  provider    String
+  reference   String?
+  beneficiary String
+  status      PaymentStatus    @default(CREATED)
+  amount      Int
+  currency    String           @default("TND") @db.Char(3)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  events      WebhookEvent[]
+  sale        CreatorSale?
+  refunds     Refund[]
+  charges     ProviderCharge[]
+
+  @@unique([provider, reference])
+  @@index([orderId])
+}
+
+model WebhookEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  provider  String
+  eventId   String
+  paymentId String?  @db.Uuid
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  result    String
+  bodyHash  String
+  createdAt DateTime @default(now())
+
+  @@unique([provider, eventId])
+  @@index([createdAt])
+}
+
+model CreatorSale {
+  id          String        @id @default(uuid()) @db.Uuid
+  orderId     String        @unique @db.Uuid
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId   String        @unique @db.Uuid
+  payment     Payment       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  gross       Int
+  createdAt   DateTime      @default(now())
+  fees        PlatformFee[]
+  settlements Settlement[]
+}
+
+model PlatformFee {
+  id        String      @id @default(uuid()) @db.Uuid
+  saleId    String      @db.Uuid
+  sale      CreatorSale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  kind      String
+  amount    Int
+  createdAt DateTime    @default(now())
+}
+
+model ProviderCharge {
+  id          String   @id @default(uuid()) @db.Uuid
+  paymentId   String   @db.Uuid
+  payment     Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  reference   String
+  amount      Int
+  taxIncluded Boolean?
+  recordedAt  DateTime @default(now())
+
+  @@unique([paymentId, reference])
+}
+
+model Refund {
+  id        String   @id @default(uuid()) @db.Uuid
+  paymentId String   @db.Uuid
+  payment   Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  reference String   @unique
+  amount    Int
+  createdAt DateTime @default(now())
+}
+
+model Settlement {
+  id         String      @id @default(uuid()) @db.Uuid
+  saleId     String      @db.Uuid
+  sale       CreatorSale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  reference  String      @unique
+  amount     Int
+  recordedAt DateTime    @default(now())
+}
+
+model Entitlement {
+  id        String          @id @default(uuid()) @db.Uuid
+  itemId    String          @unique @db.Uuid
+  item      OrderItem       @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  tokenHash String          @unique
+  revokedAt DateTime?
+  createdAt DateTime        @default(now())
+  downloads DownloadEvent[]
+}
+
+model DownloadEvent {
+  id            String      @id @default(uuid()) @db.Uuid
+  entitlementId String      @db.Uuid
+  entitlement   Entitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+  createdAt     DateTime    @default(now())
+
+  @@index([entitlementId, createdAt])
+}
+
+model PlatformSubscription {
+  id        String         @id @default(uuid()) @db.Uuid
+  creatorId String         @unique @db.Uuid
+  creator   CreatorProfile @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  access    Access         @default(PILOT)
+  plan      String         @default("FREE_PILOT")
+  updatedAt DateTime       @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String?  @db.Uuid
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action    String
+  target    String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Report {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @db.Uuid
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  reason    String   @db.VarChar(500)
+  status    Review   @default(OPEN)
+  createdAt DateTime @default(now())
+}
+
+model MailJob {
+  id          String    @id @default(uuid()) @db.Uuid
+  recipient   String
+  kind        String
+  sealed      String
+  attempts    Int       @default(0)
+  availableAt DateTime  @default(now())
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([sentAt, availableAt])
+}

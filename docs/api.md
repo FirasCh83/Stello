@@ -1,0 +1,14 @@
+# API guide
+
+Same origin `/api`; JSON except multipart upload field `file` and the raw-body webhook. Browser writes require `Origin: <APP_ORIGIN>` and `X-Stello-Request: 1`; session is HttpOnly. `4xx {error}` for invalid/forbidden actions; `503` for unavailable dependencies. No public mutation accepts an owner ID, payment status, price override or file key.
+
+- `GET /health/live`, `/health/ready`: process state and actual migrated DB connectivity.
+- `/auth`: POST `register`, `login`, `logout`, `forgot`, `reset`, `verify`, `resend`, `onboarding`; GET `me`. Registration takes only email/password. Recovery and verification use expiring one-time tokens from email, passed by POST. Onboarding atomically creates creator profile, store, subscription.
+- Google sign-in (optional): `GET /auth/providers` returns `{google: boolean}`; `POST /auth/google/start` sets a 10-minute browser-bound cookie and returns `{url}` for a top-level navigation. `GET /auth/google/callback` consumes one-time state, exchanges the code on the backend, verifies the ID token, then redirects with an ordinary STELLO session. No endpoint accepts a browser-supplied email, subject or ID token as Google proof. Disabled start returns 503.
+- GET `/stores/:handle`, `/products/:id`; POST `/products/:id/report`; GET `/media/{avatar|cover}/:id`. Only active published catalog exposed. Detail page route `/:handle/p/:id` keeps old links stable after renames.
+- Creator: PATCH `/studio/store`; GET `/studio/preview`; POST `/studio/avatar`; GET/POST `/studio/products`; GET/PATCH/DELETE `/studio/products/:id`; POST `/studio/products/:id/{file|cover}`. `price` is integer millimes. Publish via PATCH status. GET `/studio/media/{avatar|cover}/:id` requires ownership.
+- Guest: POST `/checkout` `{productId,name,email}`; returns `orderId,checkoutUrl` only after accepting the order; disabled with 503 before order creation while no approved provider. GET `/receipts/:id` checks order-scoped opaque HttpOnly receipt cookie. No personal file access via receipt link alone.
+- Provider: POST `/webhooks/ipay` raw JSON; production adapter disabled until verified; see payment-integration. No sign/capture/debug endpoint in application.
+- Delivery: POST `/delivery` `{token}` exchanges a private email capability for a signed 60-second local URL. GET `/download/:ticket` verifies signature/expiry, rechecks paid order + grant, reads private object through an internal 45-second S3 signature, streams attachment without disclosing the key.
+- Studio: GET `/studio/overview`, `/studio/orders?page=1`, `/studio/orders/:id`. Pagination size 30, current creator only.
+- Admin: GET `/admin/stats`, `/admin/list/{users|creators|customers|stores|products|orders|payments|webhooks|reports|audit}?page=1`; POST `/admin/actions` `{target,action}`. Roles and ownership verified server-side. Staff promotion is a separate operator command, not public registration.

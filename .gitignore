@@ -1,0 +1,20 @@
+node_modules/
+.env
+*.env
+.env.*
+!.env.example
+# Downloaded OAuth clients, service credentials and private keys
+client_secret*.json
+credentials.json
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+**/dist/
+coverage/
+playwright-report/
+test-results/
+.local/
+.DS_Store

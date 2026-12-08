@@ -1,0 +1,9 @@
+# STELLO · product contract
+
+Your content. Your audience. Your business. English-first, mobile-first storefronts for creators in Tunisia. This release sells downloadable products, not tutoring appointments. Guest customers buy one product at a time in TND. One dinar = 1,000 millimes. The store belongs to the creator, not a discovery marketplace.
+
+Creator journey: register → verify email → configure profile, handle, image and theme → upload file and cover → publish → share `/:handle` → view confirmed gross sales, not a custodial balance. Guest journey: storefront → product → checkout → provider → status → email-bound download capability → short-lived file access. Admin controls pilot access, moderation, reports and operational records. Free pilot; no recurring billing, wallet, manual mark-paid button, speculative net earnings or automated payouts.
+
+Three controlled themes: Ink, Citrus and Atelier. List or grid layout. Public catalog filters on account, access, store publication, moderation and product publication. Product retirement must preserve historical orders. Store suspension blocks new sales, not legitimate prior purchases. Untrusted files never become downloadable in production without the configured scanner succeeding. Keep marketing examples explicitly labeled and separate from real records.
+
+Release gate: run auth, ownership, database, file, payment-contract, browser and actual iPay sandbox tests. Local automated fixtures do not certify iPay. Verified terminal gateway settlement for the specific product/order/beneficiary, not a browser redirect or self-declared bank transfer, is required before delivery.
